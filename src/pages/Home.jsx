@@ -24,6 +24,7 @@ export default function Home() {
   const [previewState, setPreviewState] = useState({ template: null, triggerEl: null });
   const [selectedPackageId, setSelectedPackageId] = useState("standard");
   const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [selectedService, setSelectedService] = useState(null);
   const [orderRequestId, setOrderRequestId] = useState(0);
 
   const handleOpenPortfolioImage = (imagePath) => {
@@ -38,7 +39,13 @@ export default function Home() {
     setLightboxState({ items, index });
   };
 
-  const handleSelectService = (serviceName) => {
+  const handleSelectService = (serviceOrName) => {
+    const serviceObj =
+      typeof serviceOrName === "string"
+        ? { title: serviceOrName, orderLabel: serviceOrName }
+        : serviceOrName;
+    const serviceName = serviceObj?.orderLabel || serviceObj?.title || "";
+
     const map = {
       "Single YouTube Thumbnail": "standard",
       "Gaming Thumbnail Design": "standard",
@@ -49,7 +56,9 @@ export default function Home() {
       "Monthly Creator Partner": "monthly",
       "Monthly Creator Partnership": "monthly",
     };
+
     setSelectedTemplate(null);
+    setSelectedService(serviceObj);
     if (map[serviceName]) {
       setSelectedPackageId(map[serviceName]);
     }
@@ -58,11 +67,13 @@ export default function Home() {
 
   const handleSelectPackage = (pkgId) => {
     setSelectedTemplate(null);
+    setSelectedService(null);
     setSelectedPackageId(pkgId);
     setOrderRequestId((n) => n + 1);
   };
 
   const handleSelectTemplateForOrder = (tmpl) => {
+    setSelectedService(null);
     setSelectedTemplate(tmpl);
     setSelectedPackageId("template");
     setOrderRequestId((n) => n + 1);
@@ -92,6 +103,7 @@ export default function Home() {
         <OrderForm
           selectedPackageId={selectedPackageId}
           selectedTemplate={selectedTemplate}
+          selectedService={selectedService}
           requestId={orderRequestId}
         />
         <Reviews />

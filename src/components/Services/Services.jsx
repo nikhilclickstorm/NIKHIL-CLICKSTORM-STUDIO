@@ -5,6 +5,8 @@ const SERVICES_DATA = [
     code: "01 / SINGLE",
     title: "Single YouTube Thumbnail",
     orderLabel: "Single YouTube Thumbnail",
+    turnaroundHours: 48,
+    turnaroundLabel: "48 Hours",
     description: "Get a polished, attention-grabbing thumbnail designed around your video’s strongest hook and ideal audience.",
     bullets: [
       "1 High-resolution 1280x720 thumbnail",
@@ -22,6 +24,8 @@ const SERVICES_DATA = [
     code: "02 / GAMING",
     title: "Gaming Thumbnail Design",
     orderLabel: "Gaming Thumbnail Design",
+    turnaroundHours: 48,
+    turnaroundLabel: "48 Hours",
     description: "High energy, vibrant contrast, skin cutouts, and intense game action framing.",
     bullets: [
       "Esports & gameplay focus",
@@ -36,6 +40,8 @@ const SERVICES_DATA = [
     code: "03 / BUSINESS",
     title: "Business & Finance",
     orderLabel: "Business & Finance Thumbnail",
+    turnaroundHours: 48,
+    turnaroundLabel: "48 Hours",
     description: "Authority-building layouts, clean typography, chart visualisations, and sleek graphics.",
     bullets: [
       "Professional authority styling",
@@ -50,6 +56,8 @@ const SERVICES_DATA = [
     code: "04 / VLOGS",
     title: "Vlog Thumbnail Design",
     orderLabel: "Vlog Thumbnail Design",
+    turnaroundHours: 48,
+    turnaroundLabel: "48 Hours",
     description: "Storytelling focus capturing authentic emotion and key focal moments.",
     bullets: [
       "High-emotion subject highlights",
@@ -64,6 +72,8 @@ const SERVICES_DATA = [
     code: "05 / BUNDLE",
     title: "Bulk Thumbnail Packages",
     orderLabel: "Bulk Thumbnail Packages",
+    turnaroundHours: 120,
+    turnaroundLabel: "Priority Delivery (5 Days)",
     description: "Designed for creators releasing multiple videos or series needing consistency.",
     bullets: [
       "5 Custom thumbnails",
@@ -78,6 +88,8 @@ const SERVICES_DATA = [
     code: "06 / PARTNER",
     title: "Monthly Creator Partner",
     orderLabel: "Monthly Creator Partnership",
+    turnaroundHours: 720,
+    turnaroundLabel: "30-Day Monthly Cycle",
     description: "End-to-end visual thumbnail production for active channels publishing regularly.",
     bullets: [
       "Up to 15 thumbnails per month",
@@ -98,7 +110,7 @@ export default function Services({ onSelectService }) {
     window.setTimeout(() => {
       setSelectedCode((prev) => (prev === service.code ? "" : prev));
     }, 1200);
-    onSelectService(service.orderLabel);
+    onSelectService(service);
   };
 
   return (

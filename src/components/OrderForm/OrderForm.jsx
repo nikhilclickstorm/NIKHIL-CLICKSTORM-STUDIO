@@ -17,11 +17,81 @@ const STYLE_TAGS = [
   "Clean Minimal",
 ];
 
+const PACKAGE_PRICING = {
+  standard: { usd: 30, inr: 2500, quantity: 1 },
+  pro: { usd: 135, inr: 11000, quantity: 5 },
+  monthly: { usd: 375, inr: 31000, quantity: 15 },
+};
+
+const SERVICE_OPTIONS = [
+  {
+    id: "service-single",
+    title: "Single YouTube Thumbnail",
+    code: "01 / SINGLE",
+    basePackageId: "standard",
+    quantity: 1,
+    turnaroundHours: 48,
+    turnaroundLabel: "48 Hours",
+  },
+  {
+    id: "service-gaming",
+    title: "Gaming Thumbnail Design",
+    code: "02 / GAMING",
+    basePackageId: "standard",
+    quantity: 1,
+    turnaroundHours: 48,
+    turnaroundLabel: "48 Hours",
+  },
+  {
+    id: "service-business",
+    title: "Business & Finance",
+    code: "03 / BUSINESS",
+    basePackageId: "standard",
+    quantity: 1,
+    turnaroundHours: 48,
+    turnaroundLabel: "48 Hours",
+  },
+  {
+    id: "service-vlog",
+    title: "Vlog Thumbnail Design",
+    code: "04 / VLOGS",
+    basePackageId: "standard",
+    quantity: 1,
+    turnaroundHours: 48,
+    turnaroundLabel: "48 Hours",
+  },
+  {
+    id: "service-bulk",
+    title: "Bulk Thumbnail Packages",
+    code: "05 / BUNDLE",
+    basePackageId: "pro",
+    quantity: 5,
+    turnaroundHours: 120,
+    turnaroundLabel: "Priority Delivery (5 Days)",
+  },
+  {
+    id: "service-partner",
+    title: "Monthly Creator Partner",
+    code: "06 / PARTNER",
+    basePackageId: "monthly",
+    quantity: 15,
+    turnaroundHours: 720,
+    turnaroundLabel: "30-Day Monthly Cycle",
+  },
+];
+
 // "Custom Quote" is no longer offered. Old "custom" values map to the template option.
 const PACKAGE_OPTIONS = [
   { id: "standard", label: "Standard ($30 · ₹2,500)" },
   { id: "pro", label: "Pro Bundle - 5 ($135 · ₹11,000)" },
   { id: "monthly", label: "Monthly Partner - 15 ($375 · ₹31,000)" },
+  ...SERVICE_OPTIONS.map((svc) => ({
+    id: svc.id,
+    label: `Service: ${svc.title} (${formatPrice(
+      PACKAGE_PRICING[svc.basePackageId].usd,
+      PACKAGE_PRICING[svc.basePackageId].inr
+    )})`,
+  })),
   { id: TEMPLATE_PACKAGE_ID, label: TEMPLATE_LABEL },
 ];
 const LEGACY_PACKAGE_IDS = { custom: TEMPLATE_PACKAGE_ID };
@@ -42,6 +112,7 @@ const SUPPORTED_FILE_RE = new RegExp(`\\.(${SUPPORTED_EXTENSIONS.join("|")})$`, 
 const ACCEPTED_FILE_TYPES = SUPPORTED_EXTENSIONS.map((ext) => `.${ext}`).join(",");
 
 const TEMPLATE_BRIEF_PREFIXES = ["Order for Template:", "Interested in template:"];
+const SERVICE_BRIEF_PREFIX = "Order for Service:";
 
 const YOUTUBE_URL_RE = /^(https?:\/\/)?(www\.|m\.)?(youtube\.com|youtu\.be)\/\S+$/i;
 const YOUTUBE_HANDLE_RE = /^@[A-Za-z0-9._-]{3,}$/;
@@ -64,13 +135,46 @@ const fieldClass = (hasError = false) =>
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
+function findServiceOption(serviceOrId) {
+  if (!serviceOrId) return null;
+  if (typeof serviceOrId === "object") {
+    return (
+      SERVICE_OPTIONS.find(
+        (s) =>
+          s.id === serviceOrId.id ||
+          s.code === serviceOrId.code ||
+          s.title === serviceOrId.title ||
+          s.title === serviceOrId.orderLabel
+      ) || {
+        id: serviceOrId.id || `service-${serviceOrId.code || serviceOrId.title}`,
+        title: serviceOrId.title || serviceOrId.orderLabel || "Design Service",
+        code: serviceOrId.code || "",
+        basePackageId: "standard",
+        quantity: 1,
+        turnaroundHours: serviceOrId.turnaroundHours ?? null,
+        turnaroundLabel: serviceOrId.turnaroundLabel ?? "",
+        bullets: serviceOrId.bullets,
+      }
+    );
+  }
+  return SERVICE_OPTIONS.find((s) => s.id === serviceOrId) || null;
+}
+
 function normalizePackageId(id) {
   const mapped = LEGACY_PACKAGE_IDS[id] ?? id;
   return PACKAGE_OPTIONS.some((opt) => opt.id === mapped) ? mapped : "standard";
 }
 
+function resolveBackendPackageId(id) {
+  const svc = findServiceOption(id);
+  if (svc?.basePackageId) return svc.basePackageId;
+  return id === TEMPLATE_PACKAGE_ID ? TEMPLATE_PACKAGE_ID : normalizePackageId(id);
+}
+
 function defaultQuantityFor(id) {
   if (id === TEMPLATE_PACKAGE_ID) return "1";
+  const svc = findServiceOption(id);
+  if (svc?.quantity) return String(svc.quantity);
   const pkg = SITE_CONFIG.packages.find((p) => p.id === id);
   return String(pkg?.quantity || 1);
 }
@@ -81,14 +185,100 @@ function getTemplatePriceLabel(tmpl) {
   return formatPrice(tmpl.priceUsd, tmpl.priceInr);
 }
 
+function computeEstimatedAmounts(packageId, selectedTemplate, activeService, quantity) {
+  const qty = Math.min(MAX_QUANTITY, Math.max(1, Number.parseInt(quantity, 10) || 1));
+
+  if (packageId === TEMPLATE_PACKAGE_ID) {
+    if (
+      selectedTemplate &&
+      typeof selectedTemplate.priceUsd === "number" &&
+      typeof selectedTemplate.priceInr === "number"
+    ) {
+      return {
+        usd: selectedTemplate.priceUsd * qty,
+        inr: selectedTemplate.priceInr * qty,
+        isQuoted: true,
+      };
+    }
+    return { usd: null, inr: null, isQuoted: false };
+  }
+
+  const svc = findServiceOption(packageId) || activeService;
+  const baseId = svc?.basePackageId || packageId;
+  const tier = PACKAGE_PRICING[baseId];
+  if (!tier) return { usd: null, inr: null, isQuoted: false };
+
+  const baseQty = tier.quantity || 1;
+  const usd = qty === baseQty ? tier.usd : (tier.usd / baseQty) * qty;
+  const inr = qty === baseQty ? tier.inr : (tier.inr / baseQty) * qty;
+  return { usd, inr, isQuoted: true };
+}
+
+function formatNumberValue(amount, currency) {
+  if (amount === null || amount === undefined || Number.isNaN(amount)) return "";
+  if (currency === "INR") {
+    return String(Math.round(amount));
+  }
+  return Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+}
+
 function templateSummary(tmpl) {
   const price = getTemplatePriceLabel(tmpl);
   return `Order for Template: "${tmpl.title}" (${tmpl.category}${price ? ` · ${price}` : ""}).`;
 }
 
-function isTemplateBrief(text) {
-  return TEMPLATE_BRIEF_PREFIXES.some((prefix) => text.startsWith(prefix));
+function serviceSummary(service) {
+  const title = service.title || service.orderLabel || "Design Service";
+  const turnaround = getServiceTurnaroundLabel(service);
+  return `${SERVICE_BRIEF_PREFIX} "${title}"${turnaround ? ` (Turnaround: ${turnaround})` : ""}.`;
 }
+
+function isAutoFilledBrief(text) {
+  return (
+    TEMPLATE_BRIEF_PREFIXES.some((prefix) => text.startsWith(prefix)) ||
+    text.startsWith(SERVICE_BRIEF_PREFIX)
+  );
+}
+
+function getServiceTurnaroundHours(service) {
+  if (!service) return null;
+  if (typeof service.turnaroundHours === "number" && service.turnaroundHours > 0) {
+    return service.turnaroundHours;
+  }
+  if (Array.isArray(service.bullets)) {
+    for (const bullet of service.bullets) {
+      const match = String(bullet).match(/turnaround:\s*(\d+)\s*hours?/i);
+      if (match) return Number.parseInt(match[1], 10);
+    }
+  }
+  return null;
+}
+
+function getServiceTurnaroundLabel(service) {
+  if (!service) return "";
+  if (service.turnaroundLabel) return service.turnaroundLabel;
+  const hours = getServiceTurnaroundHours(service);
+  return hours ? `${hours} Hours` : "";
+}
+
+function formatCurrencyAmount(amount, currency) {
+  if (currency === "INR") {
+    return `₹${Math.round(amount).toLocaleString("en-IN")}`;
+  }
+  return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+}
+
+// Local calendar date as YYYY-MM-DD (avoids the UTC shift from toISOString)
+const localDateISOAfterHours = (hoursToAdd = 0) => {
+  const d = new Date();
+  if (hoursToAdd > 0) {
+    d.setTime(d.getTime() + hoursToAdd * 60 * 60 * 1000);
+  }
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+};
+
+const todayLocalISO = () => localDateISOAfterHours(0);
 
 const clampQuantity = (value) =>
   Math.min(MAX_QUANTITY, Math.max(1, Number.parseInt(value, 10) || 1));
@@ -96,13 +286,6 @@ const clampQuantity = (value) =>
 const isValidPhone = (value) => {
   const digits = value.replace(/\D/g, "");
   return /^[+\d\s()-]+$/.test(value) && digits.length >= 7 && digits.length <= 15;
-};
-
-// Local calendar date as YYYY-MM-DD (avoids the UTC shift from toISOString)
-const todayLocalISO = () => {
-  const d = new Date();
-  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-  return d.toISOString().slice(0, 10);
 };
 
 const formatSize = (bytes) =>
@@ -169,10 +352,16 @@ function FieldError({ id, message }) {
  * Props:
  * - selectedPackageId: package chosen in the pricing section (optional)
  * - selectedTemplate: template chosen with "Get this template" (optional)
+ * - selectedService: service chosen with "Order This" in Services (optional)
  * - requestId: optional value the parent changes on every button click,
  *   so repeating the same click still re-applies the selection
  */
-export default function OrderForm({ selectedPackageId, selectedTemplate, requestId }) {
+export default function OrderForm({
+  selectedPackageId,
+  selectedTemplate,
+  selectedService,
+  requestId,
+}) {
   const [minDate] = useState(todayLocalISO);
 
   const [customerName, setCustomerName] = useState("");
@@ -189,7 +378,10 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
   const [videoTitle, setVideoTitle] = useState("");
   const [overlayText, setOverlayText] = useState("");
   const [colorPreferences, setColorPreferences] = useState("");
-  const [preferredDeadline, setPreferredDeadline] = useState("");
+  const [preferredDeadline, setPreferredDeadline] = useState(() => {
+    const hours = getServiceTurnaroundHours(selectedService);
+    return hours ? localDateISOAfterHours(hours) : "";
+  });
   const [inspirationLinks, setInspirationLinks] = useState("");
   const [creativeBrief, setCreativeBrief] = useState("");
   const [selectedStyles, setSelectedStyles] = useState([]);
@@ -198,6 +390,7 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
   const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState("");
   const [errors, setErrors] = useState({});
+  const [activeService, setActiveService] = useState(() => findServiceOption(selectedService));
 
   const [submitting, setSubmitting] = useState(false);
   const [resultBox, setResultBox] = useState(null);
@@ -209,41 +402,71 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
   const templateKey = selectedTemplate
     ? selectedTemplate.id ?? selectedTemplate.title ?? "template"
     : null;
+  const serviceKey = selectedService
+    ? selectedService.code ?? selectedService.title ?? "service"
+    : null;
   const templatePrice = getTemplatePriceLabel(selectedTemplate);
+  const activeServiceTurnaround = getServiceTurnaroundLabel(activeService);
 
   // Remembers the last values seen, so the effect can tell what changed.
   const lastSeen = useRef({});
 
-  // Keeps the package in sync with the pricing section and the template buttons.
+  // Keeps the package, service, and deadline in sync with pricing, services, and template buttons.
   useEffect(() => {
     const prev = lastSeen.current;
     const templateChanged = templateKey !== prev.templateKey;
+    const serviceChanged = serviceKey !== prev.serviceKey;
     const packageChanged = selectedPackageId !== prev.packageId;
     const requestChanged = requestId !== prev.requestId;
-    lastSeen.current = { templateKey, packageId: selectedPackageId, requestId };
+    lastSeen.current = { templateKey, serviceKey, packageId: selectedPackageId, requestId };
 
-    if (!templateChanged && !packageChanged && !requestChanged) return;
+    if (!templateChanged && !serviceChanged && !packageChanged && !requestChanged) return;
 
     // A template click wins over any package value sent in the same update.
     if (templateKey && (templateChanged || requestChanged)) {
+      setActiveService(null);
       setPackageId(TEMPLATE_PACKAGE_ID);
       setQuantity("1");
       const summary = templateSummary(selectedTemplate);
       setCreativeBrief((prevBrief) =>
-        !prevBrief || isTemplateBrief(prevBrief) ? summary : prevBrief
+        !prevBrief || isAutoFilledBrief(prevBrief) ? summary : prevBrief
+      );
+      return;
+    }
+
+    // A service click sets the service banner, dropdown option, brief, and turnaround date.
+    if (serviceKey && (serviceChanged || requestChanged)) {
+      const svc = findServiceOption(selectedService);
+      setActiveService(svc);
+      const nextPkgId = svc?.id ? normalizePackageId(svc.id) : normalizePackageId(selectedPackageId);
+      setPackageId(nextPkgId);
+      setQuantity(defaultQuantityFor(nextPkgId));
+
+      const hours = getServiceTurnaroundHours(svc);
+      if (hours) {
+        setPreferredDeadline(localDateISOAfterHours(hours));
+        setErrors((prevErrors) =>
+          prevErrors.targetDate ? { ...prevErrors, targetDate: "" } : prevErrors
+        );
+      }
+      const summary = serviceSummary(svc);
+      setCreativeBrief((prevBrief) =>
+        !prevBrief || isAutoFilledBrief(prevBrief) ? summary : prevBrief
       );
       return;
     }
 
     if (selectedPackageId && (packageChanged || requestChanged)) {
+      const svc = findServiceOption(selectedPackageId);
+      setActiveService(svc);
       const id = normalizePackageId(selectedPackageId);
       setPackageId(id);
       setQuantity(defaultQuantityFor(id));
       if (id !== TEMPLATE_PACKAGE_ID) {
-        setCreativeBrief((prevBrief) => (isTemplateBrief(prevBrief) ? "" : prevBrief));
+        setCreativeBrief((prevBrief) => (isAutoFilledBrief(prevBrief) ? "" : prevBrief));
       }
     }
-  }, [templateKey, selectedTemplate, selectedPackageId, requestId]);
+  }, [templateKey, selectedTemplate, serviceKey, selectedService, selectedPackageId, requestId]);
 
   useEffect(() => {
     const urls = files.map((file) =>
@@ -273,10 +496,22 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
     setErrors((prev) => (prev[key] ? { ...prev, [key]: "" } : prev));
 
   const handlePackageChange = (id) => {
+    const svc = findServiceOption(id);
+    setActiveService(svc);
     setPackageId(id);
     setQuantity(defaultQuantityFor(id));
-    if (id !== TEMPLATE_PACKAGE_ID) {
-      setCreativeBrief((prev) => (isTemplateBrief(prev) ? "" : prev));
+
+    if (svc) {
+      const hours = getServiceTurnaroundHours(svc);
+      if (hours) {
+        setPreferredDeadline(localDateISOAfterHours(hours));
+        setErrors((prevErrors) =>
+          prevErrors.targetDate ? { ...prevErrors, targetDate: "" } : prevErrors
+        );
+      }
+      setCreativeBrief((prev) => (!prev || isAutoFilledBrief(prev) ? serviceSummary(svc) : prev));
+    } else if (id !== TEMPLATE_PACKAGE_ID) {
+      setCreativeBrief((prev) => (isAutoFilledBrief(prev) ? "" : prev));
     } else if (selectedTemplate) {
       setCreativeBrief((prev) => prev || templateSummary(selectedTemplate));
     }
@@ -395,15 +630,24 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
       return;
     }
 
+    const backendPackageId = resolveBackendPackageId(packageId);
+    const computedAmounts = computeEstimatedAmounts(
+      packageId,
+      selectedTemplate,
+      activeService,
+      quantity
+    );
     const payload = {
       customer_name: customerName.trim(),
       customer_email: customerEmail.trim(),
       customer_phone: customerPhone.trim(),
       youtube_channel: optionalText(youtubeChannel),
-      package_id: packageId,
-      template_id: packageId === TEMPLATE_PACKAGE_ID ? selectedTemplate?.id ?? null : null,
-      template_slug: packageId === TEMPLATE_PACKAGE_ID ? selectedTemplate?.slug ?? null : null,
+      package_id: backendPackageId,
+      template_id: backendPackageId === TEMPLATE_PACKAGE_ID ? selectedTemplate?.id ?? null : null,
+      template_slug: backendPackageId === TEMPLATE_PACKAGE_ID ? selectedTemplate?.slug ?? null : null,
       currency,
+      estimated_amount_usd: computedAmounts.usd,
+      estimated_amount_inr: computedAmounts.inr,
       quantity: clampQuantity(quantity),
       video_title: videoTitle.trim(),
       overlay_text: overlayText.trim(),
@@ -480,6 +724,7 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
       setSelectedStyles([]);
       setFiles([]);
       setFileError("");
+      setActiveService(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (err) {
       const detail = err?.message || "";
@@ -496,6 +741,41 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
 
   const packageOptionLabel = (opt) =>
     opt.id === TEMPLATE_PACKAGE_ID && templatePrice ? `${opt.label} (${templatePrice})` : opt.label;
+
+  const currentQty = clampQuantity(quantity);
+  const estimatedAmounts = computeEstimatedAmounts(
+    packageId,
+    selectedTemplate,
+    activeService,
+    currentQty
+  );
+  const usdFieldValue = formatNumberValue(estimatedAmounts.usd, "USD");
+  const inrFieldValue = formatNumberValue(estimatedAmounts.inr, "INR");
+
+  const pricingHint = (() => {
+    if (packageId === TEMPLATE_PACKAGE_ID) {
+      if (selectedTemplate) {
+        return templatePrice
+          ? `Template price: ${templatePrice}${currentQty > 1 ? ` · Qty ${currentQty}` : ""}`
+          : UNPRICED_TEMPLATE_NOTE;
+      }
+      return "Price depends on your custom brief & template requirements.";
+    }
+
+    const svc = findServiceOption(packageId) || activeService;
+    const baseId = svc?.basePackageId || packageId;
+    const tier = PACKAGE_PRICING[baseId];
+    if (!tier) return "Price confirmed after reviewing your requirements.";
+
+    const labelPrefix = svc ? `${svc.title}` : "Package";
+    const totalLabel =
+      currency === "INR"
+        ? formatCurrencyAmount(estimatedAmounts.inr, "INR")
+        : formatCurrencyAmount(estimatedAmounts.usd, "USD");
+    return `${labelPrefix} estimate: ${totalLabel} (${currentQty} ${
+      currentQty === 1 ? "item" : "items"
+    }, final quote based on requirements).`;
+  })();
 
   return (
     <section id="order" className="py-24 bg-[#0d0b0a] scroll-margin-nav">
@@ -529,6 +809,25 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
               <div className="font-extrabold text-ncs-orange shrink-0">
                 {templatePrice ? `Template Price: ${templatePrice}` : UNPRICED_TEMPLATE_NOTE}
               </div>
+            </div>
+          )}
+
+          {activeService && (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-3 rounded-xl bg-ncs-orange/10 border border-ncs-orange/40 text-xs sm:text-sm text-white">
+              <div>
+                <span className="font-extrabold uppercase tracking-wider text-ncs-orange mr-2">
+                  Selected Service:
+                </span>
+                <span className="font-bold">{activeService.title}</span>
+                {activeService.code && (
+                  <span className="text-ncs-body ml-2">({activeService.code})</span>
+                )}
+              </div>
+              {activeServiceTurnaround && (
+                <div className="font-extrabold text-ncs-orange shrink-0">
+                  Turnaround: {activeServiceTurnaround}
+                </div>
+              )}
             </div>
           )}
 
@@ -631,15 +930,9 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
                   </option>
                 ))}
               </select>
-              {packageId === TEMPLATE_PACKAGE_ID && (
-                <p id="package-hint" className="mt-1.5 text-xs text-ncs-body">
-                  {selectedTemplate
-                    ? templatePrice
-                      ? `Template price: ${templatePrice}`
-                      : UNPRICED_TEMPLATE_NOTE
-                    : "Describe your idea below and we will quote it after review."}
-                </p>
-              )}
+              <p id="package-hint" className="mt-1.5 text-xs text-ncs-body">
+                {pricingHint}
+              </p>
             </div>
 
             <div>
@@ -672,6 +965,37 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
                 onChange={(e) => setQuantity(e.target.value)}
                 onBlur={() => setQuantity(String(clampQuantity(quantity)))}
                 className={fieldClass()}
+              />
+            </div>
+          </div>
+
+          {/* Auto-filled USD & INR estimate */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="estimated-usd" className={labelClass}>
+                Estimated USD ($)
+                <span className={optionalTagClass}>(Auto-filled)</span>
+              </label>
+              <input
+                id="estimated-usd"
+                type="text"
+                readOnly
+                value={usdFieldValue ? `$${usdFieldValue}` : "TBD after review"}
+                className={`${fieldClass()} opacity-90 cursor-default`}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="estimated-inr" className={labelClass}>
+                Estimated INR (₹)
+                <span className={optionalTagClass}>(Auto-filled)</span>
+              </label>
+              <input
+                id="estimated-inr"
+                type="text"
+                readOnly
+                value={inrFieldValue ? `₹${Number(inrFieldValue).toLocaleString("en-IN")}` : "TBD after review"}
+                className={`${fieldClass()} opacity-90 cursor-default`}
               />
             </div>
           </div>
@@ -875,23 +1199,25 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
                       key={`${f.name}-${f.size}-${i}`}
                       className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#110e0c] border border-white/10 text-xs text-ncs-body"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {filePreviews[i] && (
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {filePreviews[i] ? (
                           <img
                             src={filePreviews[i]}
-                            alt={f.name}
-                            className="h-9 w-9 rounded-lg object-cover shrink-0 border border-white/10"
+                            alt=""
+                            className="h-8 w-8 rounded-lg object-cover shrink-0 border border-white/10"
                           />
+                        ) : (
+                          <span className="h-8 w-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-[10px] font-bold uppercase text-ncs-orange shrink-0">
+                            {f.name.split(".").pop()}
+                          </span>
                         )}
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold text-white">{f.name}</p>
-                          <p className="text-[11px] text-ncs-body/70">{formatSize(f.size)}</p>
-                        </div>
+                        <span className="truncate text-white font-medium">{f.name}</span>
+                        <span className="text-ncs-body/70 shrink-0">({formatSize(f.size)})</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => removeFile(i)}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider text-ncs-body hover:text-red-300 hover:bg-white/5 transition-colors shrink-0"
+                        className="text-xs font-semibold text-red-300 hover:text-red-200 shrink-0"
                       >
                         Remove
                       </button>
@@ -904,34 +1230,36 @@ export default function OrderForm({ selectedPackageId, selectedTemplate, request
             {fileError && <p className="mt-2 text-xs text-red-300">{fileError}</p>}
           </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-4 px-6 rounded-xl bg-ncs-orange hover:bg-ncs-orange-hover text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider shadow-[0_10px_28px_-4px_rgba(249,115,22,0.6)] hover:shadow-[0_14px_32px_-4px_rgba(249,115,22,0.8)] active:translate-y-0.5 transition-all disabled:opacity-50"
-          >
-            {submitting ? "Submitting Order..." : "Submit Order Brief →"}
-          </button>
-
           {resultBox && (
             <div
               ref={resultRef}
               role="status"
-              className={`p-4 rounded-xl border text-xs sm:text-sm leading-relaxed flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+              className={`rounded-xl border px-4 py-3.5 text-xs sm:text-sm ${
                 RESULT_STYLES[resultBox.type] || RESULT_STYLES.ok
               }`}
             >
-              <span>{resultBox.text}</span>
-              {resultBox.refCode && (
-                <button
-                  type="button"
-                  onClick={copyReference}
-                  className="shrink-0 px-3 py-1.5 rounded-lg bg-black/40 hover:bg-black/60 border border-white/15 text-[11px] font-extrabold uppercase tracking-wider text-white transition-colors"
-                >
-                  {copied ? "Copied ✓" : `Copy ${resultBox.refCode}`}
-                </button>
-              )}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <p>{resultBox.text}</p>
+                {resultBox.refCode && (
+                  <button
+                    type="button"
+                    onClick={copyReference}
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold shrink-0 transition-colors"
+                  >
+                    {copied ? "Copied!" : "Copy Ref"}
+                  </button>
+                )}
+              </div>
             </div>
           )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-4 rounded-xl bg-ncs-orange hover:bg-ncs-orange/90 disabled:opacity-60 disabled:cursor-not-allowed text-white font-extrabold text-sm uppercase tracking-wider shadow-[0_14px_34px_-10px_rgba(249,115,22,0.75)] transition-all duration-200"
+          >
+            {submitting ? "Submitting Order..." : "Submit Thumbnail Order"}
+          </button>
         </form>
       </div>
     </section>
