@@ -7,6 +7,7 @@ const CATEGORIES = ["all", "Gaming", "Business", "Vlogs", "Lifestyle", "Entertai
 function PortfolioCard({ item, index, isVisible, onOpenLightbox }) {
   const innerRef = useRef(null);
   const [imgSrc, setImgSrc] = useState(item.image);
+  const hasBefore = Boolean(item.before || item.beforeImage);
 
   useEffect(() => {
     setImgSrc(item.image);
@@ -20,7 +21,7 @@ function PortfolioCard({ item, index, isVisible, onOpenLightbox }) {
     },
     onReset: () => {
       if (innerRef.current) innerRef.current.style.removeProperty("--ncs-content-depth");
-    }
+    },
   });
 
   const fallbackSvg = createVisualFallbackSvg(item.placeholderText || item.title);
@@ -60,9 +61,14 @@ function PortfolioCard({ item, index, isVisible, onOpenLightbox }) {
           <span className="absolute top-3 left-3 px-3 py-1 bg-[#080808]/80 backdrop-blur-md text-[#FF6B35] text-[10px] font-extrabold uppercase tracking-wider rounded-full border border-[#FF6B35]/30">
             {item.category}
           </span>
+          {hasBefore && (
+            <span className="absolute top-3 right-3 px-2.5 py-1 bg-[#080808]/85 backdrop-blur-md text-white text-[10px] font-extrabold uppercase tracking-wider rounded-full border border-white/20">
+              Before / After
+            </span>
+          )}
           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none">
             <span className="px-4 py-2 bg-[#FF6B35] text-white text-xs font-extrabold uppercase tracking-wider rounded-full shadow-glow-orange transform translate-y-2 group-hover:translate-y-0 transition-transform duration-300 flex items-center gap-2">
-              VIEW PROJECT
+              {hasBefore ? "COMPARE PREVIEW" : "VIEW PROJECT"}
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
               </svg>
@@ -125,7 +131,10 @@ export default function Portfolio({ items, activeFilter, onFilterChange, onOpenL
       <div className="portfolio-radial-glow absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[900px] h-[500px] bg-[#FF6B35]/10 blur-[160px] pointer-events-none rounded-full" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div id="portfolio-heading-block" className={`portfolio-reveal-item text-center max-w-3xl mx-auto mb-16 ${revealed ? "is-visible" : ""}`}>
+        <div
+          id="portfolio-heading-block"
+          className={`portfolio-reveal-item text-center max-w-3xl mx-auto mb-16 ${revealed ? "is-visible" : ""}`}
+        >
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#FF6B35]/30 bg-[#FF6B35]/10 text-[#FF6B35] text-xs font-extrabold tracking-widest uppercase mb-4 shadow-sm">
             <span className="w-2 h-2 rounded-full bg-[#FF6B35] animate-pulse" />
             OUR CREATIVE PORTFOLIO

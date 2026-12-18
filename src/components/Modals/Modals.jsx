@@ -1,17 +1,114 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createVisualFallbackSvg, formatPrice } from "../../data/siteConfig";
+
+function BeforeAfterSlider({ beforeSrc, afterSrc, title, fallbackSvg }) {
+  const [split, setSplit] = useState(50);
+  const [mainSrc, setMainSrc] = useState(afterSrc);
+  const [resolvedBeforeSrc, setResolvedBeforeSrc] = useState(beforeSrc);
+  const frameRef = useRef(null);
+
+  useEffect(() => {
+    setSplit(50);
+    setMainSrc(afterSrc);
+    setResolvedBeforeSrc(beforeSrc);
+  }, [afterSrc, beforeSrc]);
+
+  const moveToClientX = (clientX) => {
+    const el = frameRef.current;
+    if (!el) return;
+    const { left, width } = el.getBoundingClientRect();
+    if (width <= 0) return;
+    const pct = ((clientX - left) / width) * 100;
+    setSplit(Math.max(0, Math.min(100, pct)));
+  };
+
+  return (
+    <div
+      ref={frameRef}
+      className="relative w-full h-full select-none touch-none cursor-ew-resize overflow-hidden"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (e.target.tagName === "INPUT") return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        moveToClientX(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (e.target.tagName === "INPUT") return;
+        if (e.pointerType === "mouse" && (e.buttons & 1) !== 1) return;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          moveToClientX(e.clientX);
+        }
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {/* After (Full Base Layer) */}
+      <img
+        src={mainSrc || afterSrc}
+        alt={`${title} after`}
+        draggable={false}
+        className="w-full h-full object-cover select-none pointer-events-none"
+        onError={() => setMainSrc(fallbackSvg)}
+      />
+
+      {/* Before (Clipped Overlay Layer) */}
+      <img
+        src={resolvedBeforeSrc || beforeSrc}
+        alt={`${title} before`}
+        draggable={false}
+        style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
+        className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
+        onError={() => setResolvedBeforeSrc(mainSrc || fallbackSvg)}
+      />
+
+      {/* Divider Line & < > Handle */}
+      <div
+        style={{ left: `${split}%` }}
+        className="absolute top-0 bottom-0 w-[3px] bg-white -translate-x-1/2 pointer-events-none z-10 shadow-[0_0_8px_rgba(0,0,0,0.65)]"
+      >
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 18l-6-6 6-6" />
+          </svg>
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 18l6-6-6-6" />
+          </svg>
+        </div>
+      </div>
+
+      {/* Labels */}
+      <span className="absolute top-3 left-3 z-10 px-2.5 py-1 bg-black/80 text-white text-[10px] font-bold rounded uppercase pointer-events-none">
+        Before
+      </span>
+      <span className="absolute top-3 right-16 z-10 px-2.5 py-1 bg-[#FF6B35] text-white text-[10px] font-bold rounded uppercase pointer-events-none">
+        After (NCS Design)
+      </span>
+
+      {/* Keyboard & Scrub Accessibility */}
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={Math.round(split)}
+        aria-label={`Slide to compare before and after for ${title}`}
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onChange={(e) => setSplit(Number(e.target.value))}
+        className="sr-only"
+      />
+    </div>
+  );
+}
 
 export function PortfolioLightbox({ items, index, onClose, onNavigate }) {
   const [mainSrc, setMainSrc] = useState("");
-  const [beforeSrc, setBeforeSrc] = useState("");
 
   const isOpen = index !== null && Array.isArray(items) && items.length > 0 && Boolean(items[index]);
   const item = isOpen ? items[index] : null;
+  const beforeSrc = item ? item.before || item.beforeImage || "" : "";
 
   useEffect(() => {
     if (!item) return;
     setMainSrc(item.image);
-    setBeforeSrc(item.before || "");
   }, [item]);
 
   useEffect(() => {
@@ -51,7 +148,7 @@ export function PortfolioLightbox({ items, index, onClose, onNavigate }) {
           id="lightbox-close-btn"
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 z-10 p-2 bg-ncs-bg/80 hover:bg-ncs-orange text-white rounded-full transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+          className="absolute top-4 right-4 z-20 p-2 bg-ncs-bg/80 hover:bg-ncs-orange text-white rounded-full transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
           aria-label="Close Lightbox"
         >
           ✕
@@ -62,33 +159,13 @@ export function PortfolioLightbox({ items, index, onClose, onNavigate }) {
           className="relative aspect-video bg-ncs-bg flex items-center justify-center overflow-hidden"
           onContextMenu={(e) => e.preventDefault()}
         >
-          {item.before ? (
-            <div className="relative w-full h-full flex flex-col md:flex-row">
-              <div className="w-full md:w-1/2 relative h-1/2 md:h-full border-r border-ncs-border">
-                <span className="absolute top-2 left-2 z-10 px-2 py-1 bg-black/80 text-white text-[10px] font-bold rounded uppercase">
-                  Before
-                </span>
-                <img
-                  src={beforeSrc || item.before}
-                  alt="Before"
-                  draggable={false}
-                  className="w-full h-full object-cover select-none pointer-events-none"
-                  onError={() => setBeforeSrc(fallbackSvg)}
-                />
-              </div>
-              <div className="w-full md:w-1/2 relative h-1/2 md:h-full">
-                <span className="absolute top-2 left-2 z-10 px-2 py-1 bg-[#FF6B35] text-white text-[10px] font-bold rounded uppercase">
-                  After (NCS Design)
-                </span>
-                <img
-                  src={mainSrc || item.image}
-                  alt="After"
-                  draggable={false}
-                  className="w-full h-full object-cover select-none pointer-events-none"
-                  onError={() => setMainSrc(fallbackSvg)}
-                />
-              </div>
-            </div>
+          {beforeSrc ? (
+            <BeforeAfterSlider
+              beforeSrc={beforeSrc}
+              afterSrc={item.image}
+              title={item.title}
+              fallbackSvg={fallbackSvg}
+            />
           ) : (
             <img
               src={mainSrc || item.image}
