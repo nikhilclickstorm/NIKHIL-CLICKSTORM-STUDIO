@@ -1,0 +1,13 @@
+{
+  "deno.enable": true,
+  "deno.enablePaths": [
+    "supabase/functions"
+  ],
+  "deno.unstable": true,
+  "files.exclude": {
+    "supabase/.temp": true
+  },
+  "search.exclude": {
+    "supabase/.temp": true
+  }
+}
